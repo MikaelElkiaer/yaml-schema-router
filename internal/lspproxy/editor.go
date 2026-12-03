@@ -98,6 +98,7 @@ func (p *Proxy) handleDidOpen(payload []byte) {
 
 	if len(schemaURLs) == 0 {
 		log.Printf("[%s] No schema detected for %s", componentDidOpen, uri)
+		p.clearSchemaState(uri, fmt.Sprintf("No schema detected for %s", uri))
 		return
 	}
 
@@ -147,8 +148,7 @@ func (p *Proxy) handleDidChange(payload []byte) {
 	}
 
 	if len(schemaURLs) == 0 {
-		// TODO: If we lose detection (e.g. user deletes the apiVersion line), strictly we might want to
-		// remove it from state, but for now we just return.
+		p.clearSchemaState(uri, fmt.Sprintf("Schema detection lost for %s", uri))
 		return
 	}
 
