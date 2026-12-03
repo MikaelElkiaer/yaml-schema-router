@@ -49,43 +49,9 @@ func (p *Proxy) interceptWorkspaceConfiguration(msg *BaseRPC, payload []byte) []
 
 	if len(groupedSchemas) == 0 {
 		log.Printf("[%s] Intercepted workspace/configuration, but no schemas detected to inject.", componentName)
-		if !modified {
-			return payload
-		}
 	} else {
 		log.Printf("[%s] Injecting schemas into workspace/configuration: %v", componentName, groupedSchemas)
-
-		// Merge router schemas into existing editor schemas instead of overwriting
-		existingSchemas, ok := yamlConfig["schemas"].(map[string]any)
-		if !ok {
-			existingSchemas = make(map[string]any)
-		}
-
-		for schemaURL, fileURIs := range groupedSchemas {
-			if existing, exists := existingSchemas[schemaURL]; exists {
-				if existingSlice, isSlice := existing.([]any); isSlice {
-					seen := make(map[string]bool)
-					var merged []any
-					for _, item := range existingSlice {
-						if s, ok := item.(string); ok {
-							seen[s] = true
-							merged = append(merged, s)
-						}
-					}
-					for _, u := range fileURIs {
-						if !seen[u] {
-							seen[u] = true
-							merged = append(merged, u)
-						}
-					}
-					existingSchemas[schemaURL] = merged
-					continue
-				}
-			}
-			existingSchemas[schemaURL] = fileURIs
-		}
-
-		yamlConfig["schemas"] = existingSchemas
+		mergeSchemas(yamlConfig, groupedSchemas)
 		modified = true
 	}
 
@@ -109,6 +75,43 @@ func (p *Proxy) interceptWorkspaceConfiguration(msg *BaseRPC, payload []byte) []
 	}
 
 	return modifiedPayload
+}
+
+// mergeSchemas merges router schemas into the editor's existing schemas instead of overwriting them.
+func mergeSchemas(yamlConfig map[string]any, groupedSchemas map[string][]string) {
+	existingSchemas, ok := yamlConfig["schemas"].(map[string]any)
+	if !ok {
+		existingSchemas = make(map[string]any)
+	}
+
+	for schemaURL, fileURIs := range groupedSchemas {
+		if existingSlice, isSlice := existingSchemas[schemaURL].([]any); isSlice {
+			existingSchemas[schemaURL] = appendUnique(existingSlice, fileURIs)
+			continue
+		}
+		existingSchemas[schemaURL] = fileURIs
+	}
+
+	yamlConfig["schemas"] = existingSchemas
+}
+
+// appendUnique keeps the string items of existing and appends fileURIs not already present.
+func appendUnique(existing []any, fileURIs []string) []any {
+	seen := make(map[string]bool)
+	var merged []any
+	for _, item := range existing {
+		if s, ok := item.(string); ok {
+			seen[s] = true
+			merged = append(merged, s)
+		}
+	}
+	for _, u := range fileURIs {
+		if !seen[u] {
+			seen[u] = true
+			merged = append(merged, u)
+		}
+	}
+	return merged
 }
 
 func injectFeatureDefaults(yamlConfig map[string]any) bool {
