@@ -16,15 +16,18 @@ import (
 
 const componentName = "Registry"
 
+// maxFailedURLs caps the negative cache; it is cleared when full.
+const maxFailedURLs = 1000
+
 // Registry manages a persistent disk cache for JSON schemas.
 type Registry struct {
 	baseDir string
 
 	// failed remembers URLs that could not be downloaded, so detection on every
 	// keystroke doesn't hit the network again.
-	// shortcut: failures cached until restart; add a TTL if schemas get published mid-session.
+	// shortcut: failures cached until restart or cap reached; add a TTL if schemas get published mid-session.
 	failedMu sync.Mutex
-	failed   map[string]error
+	failed   map[string]struct{}
 }
 
 type compositeSchema struct {
@@ -43,7 +46,7 @@ func NewRegistry() (*Registry, error) {
 		return nil, fmt.Errorf("could not create cache dir: %w", err)
 	}
 
-	return &Registry{baseDir: baseDir, failed: make(map[string]error)}, nil
+	return &Registry{baseDir: baseDir, failed: make(map[string]struct{})}, nil
 }
 
 // GetSchemaURI checks if the schema exists on disk. If not, it attempts to
@@ -58,10 +61,10 @@ func (r *Registry) GetSchemaURI(remoteURL, cachePath string) (string, error) {
 	}
 
 	r.failedMu.Lock()
-	prevErr, failedBefore := r.failed[remoteURL]
+	_, failedBefore := r.failed[remoteURL]
 	r.failedMu.Unlock()
 	if failedBefore {
-		return "", prevErr
+		return "", fmt.Errorf("download of %s failed earlier this session", remoteURL)
 	}
 
 	log.Printf("[%s] Cache miss: %s. Downloading from %s ...", componentName, cachePath, remoteURL)
@@ -69,11 +72,13 @@ func (r *Registry) GetSchemaURI(remoteURL, cachePath string) (string, error) {
 	// Cache miss: download the schema
 	data, err := download(remoteURL)
 	if err != nil {
-		err = fmt.Errorf("failed to download %s: %w", remoteURL, err)
 		r.failedMu.Lock()
-		r.failed[remoteURL] = err
+		if len(r.failed) >= maxFailedURLs {
+			clear(r.failed)
+		}
+		r.failed[remoteURL] = struct{}{}
 		r.failedMu.Unlock()
-		return "", err
+		return "", fmt.Errorf("failed to download %s: %w", remoteURL, err)
 	}
 
 	log.Printf("[%s] Download successful. Saving to %s", componentName, fullPath)

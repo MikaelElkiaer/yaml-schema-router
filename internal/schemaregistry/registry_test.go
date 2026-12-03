@@ -1,6 +1,7 @@
 package schemaregistry //nolint:testpackage // tests unexported helpers
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -15,7 +16,7 @@ func TestGetSchemaURICachesFailures(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	r := &Registry{baseDir: t.TempDir(), failed: make(map[string]error)}
+	r := &Registry{baseDir: t.TempDir(), failed: make(map[string]struct{})}
 
 	for range 3 {
 		if _, err := r.GetSchemaURI(srv.URL+"/missing.json", "missing.json"); err == nil {
@@ -25,5 +26,20 @@ func TestGetSchemaURICachesFailures(t *testing.T) {
 
 	if got := hits.Load(); got != 1 {
 		t.Errorf("expected 1 download attempt, got %d", got)
+	}
+}
+
+func TestFailedURLCacheIsCapped(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	defer srv.Close()
+
+	r := &Registry{baseDir: t.TempDir(), failed: make(map[string]struct{})}
+
+	for i := range maxFailedURLs + 5 {
+		_, _ = r.GetSchemaURI(fmt.Sprintf("%s/%d.json", srv.URL, i), "x.json")
+	}
+
+	if got := len(r.failed); got > maxFailedURLs {
+		t.Errorf("failed cache has %d entries, cap is %d", got, maxFailedURLs)
 	}
 }
