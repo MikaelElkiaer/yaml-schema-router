@@ -5,7 +5,7 @@ import (
 	"log"
 	"strings"
 
-	"go.trai.ch/yaml-schema-router/internal/config"
+	"github.com/MikaelElkiaer/yaml-schema-router/internal/config"
 )
 
 const maxSchemaScanLines = 10

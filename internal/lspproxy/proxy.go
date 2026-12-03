@@ -11,8 +11,8 @@ import (
 	"os/exec"
 	"sync"
 
-	"go.trai.ch/yaml-schema-router/internal/detector"
-	"go.trai.ch/yaml-schema-router/internal/schemaregistry"
+	"github.com/MikaelElkiaer/yaml-schema-router/internal/detector"
+	"github.com/MikaelElkiaer/yaml-schema-router/internal/schemaregistry"
 )
 
 const componentName = "Proxy"

@@ -6,7 +6,7 @@ import (
 	"io"
 	"net/http"
 
-	"go.trai.ch/yaml-schema-router/internal/config"
+	"github.com/MikaelElkiaer/yaml-schema-router/internal/config"
 )
 
 // download fetches the raw bytes from a given URL with a strict timeout.

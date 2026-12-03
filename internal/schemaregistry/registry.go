@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"sort"
 
-	"go.trai.ch/yaml-schema-router/internal/config"
+	"github.com/MikaelElkiaer/yaml-schema-router/internal/config"
 )
 
 const componentName = "Registry"
