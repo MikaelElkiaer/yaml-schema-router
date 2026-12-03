@@ -68,18 +68,14 @@ func (d *K8sDetector) resolveSchemaURL(meta typeMeta) string {
 		version = parts[1]
 	}
 
-	// If the group contains a dot but doesn't end with k8s.io, it is a custom resource.
-	if strings.Contains(group, ".") && !strings.HasSuffix(group, "k8s.io") {
+	if !isBuiltinGroup(group) {
 		log.Printf("[%s] Ignoring Custom Resource (group: %s)", d.Name(), group)
 		return ""
 	}
 
 	// Standardize the API group name for the schema registry by stripping the domain
 	// e.g., "rbac.authorization.k8s.io" -> "rbac", "networking.k8s.io" -> "networking"
-	formattedGroup := group
-	if strings.Contains(formattedGroup, ".") && strings.HasSuffix(formattedGroup, "k8s.io") {
-		formattedGroup = strings.Split(formattedGroup, ".")[0]
-	}
+	formattedGroup, _, _ := strings.Cut(group, ".")
 
 	var apiVersionFormatted string
 	if version != "" {
@@ -112,33 +108,64 @@ func (d *K8sDetector) resolveSchemaURL(meta typeMeta) string {
 	return localURI
 }
 
+// crdGroupsUnderK8sIO are CRD-backed API groups that nonetheless end in .k8s.io.
+// shortcut: hand-maintained list; fall back to a CRD lookup on builtin 404 if it grows.
+var crdGroupsUnderK8sIO = map[string]bool{
+	"gateway.networking.k8s.io": true,
+	"snapshot.storage.k8s.io":   true,
+	"policy.networking.k8s.io":  true,
+}
+
+// isBuiltinGroup reports whether an API group (the part of apiVersion before "/")
+// is served by Kubernetes itself rather than by a CustomResourceDefinition.
+func isBuiltinGroup(group string) bool {
+	if !strings.Contains(group, ".") {
+		return true // core ("v1") and short groups like "apps", "batch"
+	}
+	return strings.HasSuffix(group, ".k8s.io") &&
+		!strings.HasSuffix(group, ".x-k8s.io") &&
+		!crdGroupsUnderK8sIO[group]
+}
+
 // extractAllTypeMeta splits the raw YAML content by document separators
-// and extracts the apiVersion and kind for each segment.
+// and extracts the apiVersion and kind for each top-level document.
 func extractAllTypeMeta(content []byte) []typeMeta {
 	var metas []typeMeta
-	docs := strings.SplitSeq(string(content), "---")
+	var apiVersion, kind string
 
-	for doc := range docs {
-		var apiVersion, kind string
-		for line := range strings.SplitSeq(doc, "\n") {
-			// Only check top-level keys
-			if after, ok := strings.CutPrefix(line, "apiVersion:"); ok {
-				apiVersion = strings.TrimSpace(after)
-				apiVersion = strings.Trim(apiVersion, `"'`)
-			} else if after0, ok0 := strings.CutPrefix(line, "kind:"); ok0 {
-				kind = strings.TrimSpace(after0)
-				kind = strings.Trim(kind, `"'`)
-			}
-
-			if apiVersion != "" && kind != "" {
-				break
-			}
-		}
-
+	flush := func() {
 		if apiVersion != "" && kind != "" {
 			metas = append(metas, typeMeta{APIVersion: apiVersion, Kind: kind})
 		}
+		apiVersion, kind = "", ""
 	}
 
+	for line := range strings.SplitSeq(string(content), "\n") {
+		// Only a line starting with "---" separates documents, not "---" inside a value.
+		if strings.HasPrefix(line, "---") {
+			flush()
+			continue
+		}
+		// Only check top-level keys
+		if after, ok := strings.CutPrefix(line, "apiVersion:"); ok {
+			apiVersion = scalarValue(after)
+		} else if after, ok := strings.CutPrefix(line, "kind:"); ok {
+			kind = scalarValue(after)
+		}
+	}
+	flush()
+
 	return metas
+}
+
+// scalarValue cleans a plain YAML scalar: drops trailing comments and quotes.
+// Templated values (e.g. Helm "{{ .Values.x }}") yield "" since they can't be resolved.
+func scalarValue(raw string) string {
+	if strings.Contains(raw, "{{") {
+		return ""
+	}
+	if i := strings.Index(raw, " #"); i >= 0 {
+		raw = raw[:i]
+	}
+	return strings.Trim(strings.TrimSpace(raw), `"'`)
 }

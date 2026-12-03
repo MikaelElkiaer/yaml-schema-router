@@ -57,7 +57,7 @@ func (d *CRDDetector) Detect(_ string, content []byte) ([]string, error) {
 
 	for _, meta := range metas {
 		group, version, found := strings.Cut(meta.APIVersion, "/")
-		if !found || (!strings.Contains(group, ".") || strings.HasSuffix(group, "k8s.io")) {
+		if !found || isBuiltinGroup(group) {
 			continue // Not a CRD, let the builtin detector handle it
 		}
 
